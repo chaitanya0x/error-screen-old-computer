@@ -1,13 +1,27 @@
 import fs from 'fs';
+import http from 'http';
 import path from 'path';
 import express from 'express';
 import { createServer as createViteServer } from 'vite';
 
-const PORT = Number(process.env.PORT || 3000);
+function getCliArg(flag: string): string | undefined {
+  const index = process.argv.indexOf(flag);
+  if (index !== -1 && index + 1 < process.argv.length) {
+    return process.argv[index + 1];
+  }
+  const prefixed = process.argv.find((arg) => arg.startsWith(`${flag}=`));
+  return prefixed ? prefixed.slice(flag.length + 1) : undefined;
+}
+
+const PORT = Number(
+  getCliArg('--port') || process.env.DEFAULT_APP_PORT || process.env.PORT || 3000
+);
+const HOST = getCliArg('--host') || process.env.HOST || '0.0.0.0';
 const isProduction = process.env.NODE_ENV === 'production';
 
 async function startServer() {
   const app = express();
+  const httpServer = http.createServer(app);
   app.use(express.json());
 
   app.get('/api/recovery-status', (req, res) => {
@@ -24,10 +38,18 @@ async function startServer() {
   });
 
   if (!isProduction) {
+    const watchDisabled = process.env.DISABLE_HMR === 'true';
     const vite = await createViteServer({
       server: {
         middlewareMode: true,
-        hmr: process.env.DISABLE_HMR !== 'true',
+        host: HOST,
+        port: PORT,
+        allowedHosts: true,
+        ws: {
+          server: httpServer,
+        },
+        hmr: true,
+        watch: watchDisabled ? null : {},
       },
       appType: 'custom',
     });
@@ -98,8 +120,8 @@ async function startServer() {
     });
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
-    console.log(`INSERT DISK 404 server listening on http://0.0.0.0:${PORT}`);
+  httpServer.listen(PORT, HOST, () => {
+    console.log(`INSERT DISK 404 server listening on http://${HOST}:${PORT}`);
   });
 }
 
